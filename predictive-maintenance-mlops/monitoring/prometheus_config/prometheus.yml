@@ -1,0 +1,80 @@
+# Prometheus configuration for Predictive Maintenance Platform
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'predictive-maintenance'
+    environment: 'production'
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+# Rule files
+rule_files:
+  - 'alerts.yml'
+
+# Scrape configurations
+scrape_configs:
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # FastAPI prediction service
+  - job_name: 'prediction-api'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['api:8000']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'prediction-api'
+
+  # XGBoost model service
+  - job_name: 'xgboost-model'
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+            - predictive-maintenance
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_model]
+        action: keep
+        regex: xgboost
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+
+  # Transformer model service (if deployed)
+  - job_name: 'transformer-model'
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+            - predictive-maintenance
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_model]
+        action: keep
+        regex: transformer
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # Redis cache
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:6379']
+
+  # Node exporter (system metrics)
+  - job_name: 'node-exporter'
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '(.*):10250'
+        replacement: '${1}:9100'
+        target_label: __address__
